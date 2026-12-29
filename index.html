@@ -79,7 +79,7 @@ async function answer(choice){
   const correct=d.quizQuestions?.[i]?.c===choice;
   const stolenPoints=!hasShield&&Object.values(d.jokers||{}).some(j=>j.steal?.question===i&&j.steal.target===uid);const chaosRound=!!d.chaosMode&&i%3===2;
   tx.update(playerRef(),{answeredIndex:i,choice,answeredAt:serverTimestamp(),score:(p.data().score||0)+(correct&&!stolenPoints?(finalQuestion?20:chaosRound?30:10):chaosRound&&!correct?-5:0)});
- })}playSound('tap')}catch(e){error(e)}finally{busy=false}
+ });playSound('tap')}catch(e){error(e)}finally{busy=false}
 }
 
 async function advance(forceEnd=false){
