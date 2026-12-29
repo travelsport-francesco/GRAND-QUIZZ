@@ -24,7 +24,7 @@ const questions=[{"cat":"sport","q":"Combien de joueurs compte une équipe de fo
 const QUESTION_MS=30000,RESUME_MIN_MS=10000;
 const $=id=>document.getElementById(id);
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
-let uid='',room='',roomData=null,people=[],questionSet=questions,unsubRoom=null,unsubPlayers=null,clock=null,lastQuestion=-1,busy=false,answering=false,handlingPause=false,celebrated=false;
+let uid='',room='',roomData=null,people=[],questionSet=questions,unsubRoom=null,unsubPlayers=null,clock=null,lastQuestion=-1,busy=false,answering=false,handlingPause=false,handlingDuel=false,celebrated=false;
 const status=t=>$('status').textContent=t;
 function playSound(kind='tap'){if(!$('sound')?.checked)return;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;const ctx=new Ctx(),osc=ctx.createOscillator(),gain=ctx.createGain();const notes={tap:[420,.055],next:[660,.11],final:[880,.2],good:[880,.12],bad:[190,.22]};const [hz,duration]=notes[kind]||notes.tap;osc.type='sine';osc.frequency.setValueAtTime(hz,ctx.currentTime);gain.gain.setValueAtTime(.0001,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(.08,ctx.currentTime+.012);gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+duration);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+duration+.02);osc.onended=()=>ctx.close()}catch(e){console.debug('Audio indisponible',e)}}
 function error(e){console.error(e);status('⚠️ '+(e.code||e.message||String(e)))}
@@ -89,7 +89,23 @@ async function startDuel(){
  try{await updateDoc(ref(),{duel:{status:'live',players:pair.map(p=>p.id),q,answers:{},startedAt:Date.now()}})}catch(e){error(e)}
 }
 async function answerDuel(choice){
- try{await runTransaction(db,async tx=>{const snap=await tx.get(ref());if(!snap.exists())return;const d=snap.data(),v=d.duel;if(v?.status!=='live'||!v.players.includes(uid)||v.answers?.[uid]!==undefined)return;const answers={...(v.answers||{}),[uid]:{choice,at:Date.now()}};let outcome='Réponse enregistrée, en attente de l’adversaire…',bonus={...(d.bonusPoints||{})},st='live';if(v.players.every(id=>answers[id]!==undefined)){st='done';const winners=v.players.filter(id=>answers[id].choice===v.q.c);if(winners.length===1){bonus[winners[0]]=(bonus[winners[0]]||0)+20;outcome='🏆 '+(people.find(p=>p.id===winners[0])?.pseudo||'Le joueur')+' remporte le duel : +20 points !'}else if(winners.length===2){v.players.forEach(id=>bonus[id]=(bonus[id]||0)+10);outcome='🤝 Égalité : +10 points chacun !'}else outcome='💥 Double échec ! Aucun point.'}tx.update(ref(),{duel:{...v,status:st,answers,outcome},bonusPoints:bonus})})}catch(e){error(e)}
+ try{await runTransaction(db,async tx=>{const snap=await tx.get(ref());if(!snap.exists())return;const d=snap.data(),v=d.duel;if(v?.status!=='live'||!v.players.includes(uid)||v.answers?.[uid]!==undefined)return;const answers={...(v.answers||{}),[uid]:{choice,at:Date.now()}};tx.update(ref(),{duel:{...v,answers}})})}catch(e){error(e)}
+}
+async function checkDuel(){
+ if(!host()||handlingDuel||roomData?.duel?.status!=='live')return;
+ const current=roomData.duel;
+ if(!current.players.every(id=>current.answers?.[id]!==undefined))return;
+ handlingDuel=true;
+ try{await runTransaction(db,async tx=>{
+  const snap=await tx.get(ref());if(!snap.exists())return;
+  const d=snap.data(),v=d.duel;
+  if(v?.status!=='live'||!v.players.every(id=>v.answers?.[id]!==undefined))return;
+  const winners=v.players.filter(id=>v.answers[id].choice===v.q.c);
+  const bonus={...(d.bonusPoints||{})};let outcome='💥 Double échec ! Aucun point.';
+  if(winners.length===1){bonus[winners[0]]=(bonus[winners[0]]||0)+20;outcome='🏆 '+(people.find(p=>p.id===winners[0])?.pseudo||'Le joueur')+' remporte le duel : +20 points !'}
+  else if(winners.length===2){v.players.forEach(id=>bonus[id]=(bonus[id]||0)+10);outcome='🤝 Égalité : +10 points chacun !'}
+  tx.update(ref(),{duel:{...v,status:'done',outcome},bonusPoints:bonus});
+ })}catch(e){error(e)}finally{handlingDuel=false}
 }
 async function startJackpot(){
  if(!host()||!people.length||roomData.jackpot?.status==='live')return;
@@ -103,7 +119,7 @@ async function revealJackpot(){
  if(!host()||roomData.jackpot?.status!=='live')return;
  try{await runTransaction(db,async tx=>{const snap=await tx.get(ref());if(!snap.exists())return;const d=snap.data(),j=d.jackpot;if(j?.status!=='live')return;const winners=Object.entries(j.answers||{}).filter(([,a])=>a.choice===j.q.c).sort((a,b)=>a[1].at-b[1].at),bonus={...(d.bonusPoints||{})};let outcome='😈 Personne n’a trouvé !';if(winners.length){bonus[winners[0][0]]=(bonus[winners[0][0]]||0)+50;outcome='💎 JACKPOT ! '+(people.find(p=>p.id===winners[0][0])?.pseudo||'Un joueur')+' remporte 50 points ! Réponse : '+j.q.a[j.q.c]}tx.update(ref(),{jackpot:{...j,status:'done',outcome},bonusPoints:bonus})})}catch(e){error(e)}
 }
-function draw(){if(!roomData)return;questionSet=Array.isArray(roomData.quizQuestions)&&roomData.quizQuestions.length?roomData.quizQuestions:playlistFor(room,roomData.category,roomData.questionCount);$('roomcode').textContent=room;$('count').textContent=people.length+'/20';$('hostlabel').textContent=host()?'🎤 FRANCESCO : animateur, hors classement.':'En attente de FRANCESCO.';$('hostGuide').classList.toggle('hidden',!host());$('lobbycategory').textContent=categoryLabel(roomData.category)+' · '+questionSet.length+' questions';rank($('players'));$('start').classList.toggle('hidden',!host()||people.length===0);$('advance').classList.toggle('hidden',!host());$('end').classList.toggle('hidden',!host());if(roomData.status==='attente'){show('lobby');return}if(roomData.status==='terminee'){clearInterval(clock);show('results');results();return}if(roomData.status==='jeu'){show('game');renderSpecialRound();renderExtras();renderQuestion();checkRequests();maybeAutoAdvance()}}
+function draw(){if(!roomData)return;questionSet=Array.isArray(roomData.quizQuestions)&&roomData.quizQuestions.length?roomData.quizQuestions:playlistFor(room,roomData.category,roomData.questionCount);$('roomcode').textContent=room;$('count').textContent=people.length+'/20';$('hostlabel').textContent=host()?'🎤 FRANCESCO : animateur, hors classement.':'En attente de FRANCESCO.';$('hostGuide').classList.toggle('hidden',!host());$('lobbycategory').textContent=categoryLabel(roomData.category)+' · '+questionSet.length+' questions';rank($('players'));$('start').classList.toggle('hidden',!host()||people.length===0);$('advance').classList.toggle('hidden',!host());$('end').classList.toggle('hidden',!host());if(roomData.status==='attente'){show('lobby');return}if(roomData.status==='terminee'){clearInterval(clock);show('results');results();return}if(roomData.status==='jeu'){show('game');renderSpecialRound();renderExtras();renderQuestion();checkRequests();checkDuel();maybeAutoAdvance()}}
 function shielded(i,id){return Object.values(roomData.jokers||{}).some(j=>j.shield?.question===i&&j.shield.target===id)}
 function blocked(i,id){return !shielded(i,id)&&Object.values(roomData.jokers||{}).some(j=>j.block?.question===i&&j.block.target===id)}
 function stolen(i,id){return !shielded(i,id)&&Object.values(roomData.jokers||{}).some(j=>j.steal?.question===i&&j.steal.target===id)}
@@ -179,11 +195,8 @@ async function answer(choice){
   const hasShield=Object.values(d.jokers||{}).some(j=>j.shield?.question===i&&j.shield.target===uid);if(!hasShield&&Object.values(d.jokers||{}).some(j=>j.block?.question===i&&j.block.target===uid))throw Error('Tu es bloqué');
   const p=await tx.get(playerRef());if(!p.exists()||p.data().answeredIndex===i)return;
   const correct=d.quizQuestions?.[i]?.c===choice;answerWasCorrect=correct;
-  const stolenPoints=!hasShield&&Object.values(d.jokers||{}).some(j=>j.steal?.question===i&&j.steal.target===uid);const chaosRound=!!d.chaosMode&&i%3===2;
-  const scoreDelta=correct&&!stolenPoints?(finalQuestion?20:chaosRound?30:10)*(d.currentEvent?.type==='double'?2:1):(!correct?(chaosRound?-5:0)+(d.currentEvent?.type==='penalty'?-5:0):0);
-  const playerUpdate={answeredIndex:i,choice,answeredAt:serverTimestamp()};
-  if(scoreDelta!==0)playerUpdate.score=(p.data().score||0)+scoreDelta;
-  tx.update(playerRef(),playerUpdate);
+  // Le joueur enregistre uniquement sa réponse. Le score sera calculé par l'hôte à la clôture.
+  tx.update(playerRef(),{answeredIndex:i,choice,answeredAt:serverTimestamp()});
  });if(answerWasCorrect!==null)playSound(answerWasCorrect?'good':'bad')}catch(e){error(e)}finally{answering=false}
 }
 
@@ -203,6 +216,20 @@ async function advance(forceEnd=false){
   const ids=[...new Set([...people.map(p=>p.id),...steals.map(([id,j])=>id),...steals.map(([id,j])=>j.steal.target)])];
   const snaps=new Map();for(const id of ids)snaps.set(id,await tx.get(playerRef(id)));
   const bonus={...(d.bonusPoints||{})};
+  // Calcul des points par l'hôte : les clients joueurs ne peuvent jamais écrire leur score.
+  ids.forEach(id=>{
+   const snap=snaps.get(id);
+   if(!snap?.exists()||snap.data().answeredIndex!==i)return;
+   const player=snap.data();
+   const isCorrect=player.choice===d.quizQuestions[i].c;
+   const hasShield=Object.values(d.jokers||{}).some(j=>j.shield?.question===i&&j.shield.target===id);
+   const stolenPoints=!hasShield&&steals.some(([,j])=>j.steal.target===id);
+   const chaosRound=!!d.chaosMode&&i%3===2;
+   const delta=isCorrect&&!stolenPoints
+    ?(finalQuestion?20:chaosRound?30:10)*(d.currentEvent?.type==='double'?2:1)
+    :(!isCorrect?(chaosRound?-5:0)+(d.currentEvent?.type==='penalty'?-5:0):0);
+   if(delta!==0)tx.update(playerRef(id),{score:(player.score||0)+delta});
+  });
   steals.forEach(([id,j])=>{
    const v=snaps.get(j.steal.target);
    const success=v?.exists()&&v.data().answeredIndex===i&&v.data().choice===d.quizQuestions[i].c;
