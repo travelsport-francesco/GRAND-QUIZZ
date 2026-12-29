@@ -64,7 +64,7 @@ function repairQuestionOptions(){
 }
 repairQuestionOptions();
 ;
-const QUESTION_MS=30000,RESUME_MIN_MS=10000;
+const QUESTION_MS=20000,RESUME_MIN_MS=10000;
 const $=id=>document.getElementById(id);
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
 let uid='',room='',roomData=null,people=[],questionSet=questions,unsubRoom=null,unsubPlayers=null,clock=null,lastQuestion=-1,busy=false,answering=false,handlingPause=false,handlingDuel=false,celebrated=false;
