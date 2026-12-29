@@ -56,7 +56,8 @@ function renderExtras(){
  $('jackpotChoices').replaceChildren();
  if(jackpot?.status==='live'&&!isHost&&jackpot.answers?.[uid]===undefined)jackpot.q.a.forEach((a,n)=>{const b=document.createElement('button');b.className='answer';b.textContent=String.fromCharCode(65+n)+'. '+a;b.addEventListener('click',()=>answerJackpot(n));$('jackpotChoices').append(b)});
  const all=jackpot?.status==='live'&&people.length>0&&people.every(p=>jackpot.answers?.[p.id]!==undefined);
- $('jackpotReveal').classList.toggle('hidden',!isHost||!all);
+ $('jackpotReveal').textContent=all?'Révéler le résultat du jackpot':'Clôturer le jackpot et révéler';
+ $('jackpotReveal').classList.toggle('hidden',!isHost||jackpot?.status!=='live');
 }
 async function spinWheel(){
  if(!host()||!people.length)return;
