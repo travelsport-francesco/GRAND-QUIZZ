@@ -28,6 +28,7 @@ let uid='',room='',roomData=null,people=[],questionSet=questions,unsubRoom=null,
 const status=t=>$('status').textContent=t;
 function playSound(kind='tap'){if(!$('sound')?.checked)return;try{const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;const ctx=new Ctx(),osc=ctx.createOscillator(),gain=ctx.createGain();const notes={tap:[420,.055],next:[660,.11],final:[880,.2],good:[880,.12],bad:[190,.22]};const [hz,duration]=notes[kind]||notes.tap;osc.type='sine';osc.frequency.setValueAtTime(hz,ctx.currentTime);gain.gain.setValueAtTime(.0001,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(.08,ctx.currentTime+.012);gain.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+duration);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+duration+.02);osc.onended=()=>ctx.close()}catch(e){console.debug('Audio indisponible',e)}}
 function error(e){console.error(e);status('⚠️ '+(e.code||e.message||String(e)))}
+function listenerError(source,e){console.error('[Firestore '+source+']',e);status('⚠️ Firestore — '+source+' : '+(e.code||e.message||String(e)))}
 function ref(){return doc(db,'quizRooms',room)}
 function playerRef(id=uid){return doc(db,'quizRooms',room,'players',id)}
 function host(){return !!roomData&&roomData.host===uid}
@@ -56,7 +57,7 @@ async function leaveGame(){
  }catch(e){error(e);return}
  clean();
 }
-function listen(){unsubRoom=onSnapshot(ref(),snap=>{if(!snap.exists()){status('Partie introuvable.');clean();return}roomData=snap.data();draw()},error);unsubPlayers=onSnapshot(collection(db,'quizRooms',room,'players'),snap=>{people=snap.docs.map(d=>({id:d.id,...d.data()}));draw()},error)}
+function listen(){unsubRoom=onSnapshot(ref(),snap=>{if(!snap.exists()){status('Partie introuvable.');clean();return}roomData=snap.data();draw()},e=>listenerError('lecture de la salle',e));unsubPlayers=onSnapshot(collection(db,'quizRooms',room,'players'),snap=>{people=snap.docs.map(d=>({id:d.id,...d.data()}));draw()},e=>listenerError('lecture des joueurs',e))}
 function renderExtras(){
  const isHost=host(),wheel=roomData.wheelResult,duel=roomData.duel,jackpot=roomData.jackpot;
  $('extrasPanel').classList.toggle('hidden',!isHost);
