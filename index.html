@@ -179,7 +179,10 @@ async function answer(choice){
   const p=await tx.get(playerRef());if(!p.exists()||p.data().answeredIndex===i)return;
   const correct=d.quizQuestions?.[i]?.c===choice;answerWasCorrect=correct;
   const stolenPoints=!hasShield&&Object.values(d.jokers||{}).some(j=>j.steal?.question===i&&j.steal.target===uid);const chaosRound=!!d.chaosMode&&i%3===2;
-  tx.update(playerRef(),{answeredIndex:i,choice,answeredAt:serverTimestamp(),score:(p.data().score||0)+(correct&&!stolenPoints?(finalQuestion?20:chaosRound?30:10)*(d.currentEvent?.type==='double'?2:1):(!correct?(chaosRound?-5:0)+(d.currentEvent?.type==='penalty'?-5:0):0))});
+  const scoreDelta=correct&&!stolenPoints?(finalQuestion?20:chaosRound?30:10)*(d.currentEvent?.type==='double'?2:1):(!correct?(chaosRound?-5:0)+(d.currentEvent?.type==='penalty'?-5:0):0);
+  const playerUpdate={answeredIndex:i,choice,answeredAt:serverTimestamp()};
+  if(scoreDelta!==0)playerUpdate.score=(p.data().score||0)+scoreDelta;
+  tx.update(playerRef(),playerUpdate);
  });if(answerWasCorrect!==null)playSound(answerWasCorrect?'good':'bad')}catch(e){error(e)}finally{busy=false}
 }
 
