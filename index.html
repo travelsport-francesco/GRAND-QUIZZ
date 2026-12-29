@@ -32,8 +32,8 @@ function questionFamily(q){
  if(/\b(quel sport|dans quel sport|quelle discipline|quelle nage|quelle surface|quel sport se|quel sport utilise)\b/.test(s)) return 'sport';
  if(/\b(quel film|dans quel film|quelle saga|quel personnage|quel héros|quelle réplique|quelle trilogie)\b/.test(s)) return 'film';
  if(/\b(quel instrument|quelle instrument)\b/.test(s)) return 'instrument';
+ if(/\b(quel auteur|qui a écrit|qui a peint|quel peintre|quel réalisateur|quel artiste a peint)\b/.test(s)) return 'creator';
  if(/\b(quel chanteur|quelle chanteuse|quel groupe|quel artiste|quelle chanson|quel tube|quel titre)\b/.test(s)) return 'music';
- if(/\b(quel auteur|qui a écrit|qui a peint|quel peintre|quel réalisateur)\b/.test(s)) return 'creator';
  if(/\b(quel ingrédient|quelle boisson|quel aliment|quel fruit|quel fromage|quel cocktail|quel apéritif)\b/.test(s)) return 'food';
  if(/\b(quel animal|quelle espèce|quel mammifère)\b/.test(s)) return 'animal';
  if(/\b(quelle planète|quel gaz|quel organe|quelle force|quel symbole|quelle formule|quel satellite)\b/.test(s)) return 'science';
