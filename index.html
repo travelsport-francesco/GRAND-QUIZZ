@@ -179,11 +179,8 @@ async function answer(choice){
   const hasShield=Object.values(d.jokers||{}).some(j=>j.shield?.question===i&&j.shield.target===uid);if(!hasShield&&Object.values(d.jokers||{}).some(j=>j.block?.question===i&&j.block.target===uid))throw Error('Tu es bloqué');
   const p=await tx.get(playerRef());if(!p.exists()||p.data().answeredIndex===i)return;
   const correct=d.quizQuestions?.[i]?.c===choice;answerWasCorrect=correct;
-  const stolenPoints=!hasShield&&Object.values(d.jokers||{}).some(j=>j.steal?.question===i&&j.steal.target===uid);const chaosRound=!!d.chaosMode&&i%3===2;
-  const scoreDelta=correct&&!stolenPoints?(finalQuestion?20:chaosRound?30:10)*(d.currentEvent?.type==='double'?2:1):(!correct?(chaosRound?-5:0)+(d.currentEvent?.type==='penalty'?-5:0):0);
-  const playerUpdate={answeredIndex:i,choice,answeredAt:serverTimestamp()};
-  if(scoreDelta!==0)playerUpdate.score=(p.data().score||0)+scoreDelta;
-  tx.update(playerRef(),playerUpdate);
+  // Le joueur enregistre uniquement sa réponse. Le score sera calculé par l'hôte à la clôture.
+  tx.update(playerRef(),{answeredIndex:i,choice,answeredAt:serverTimestamp()});
  });if(answerWasCorrect!==null)playSound(answerWasCorrect?'good':'bad')}catch(e){error(e)}finally{answering=false}
 }
 
@@ -203,6 +200,20 @@ async function advance(forceEnd=false){
   const ids=[...new Set([...people.map(p=>p.id),...steals.map(([id,j])=>id),...steals.map(([id,j])=>j.steal.target)])];
   const snaps=new Map();for(const id of ids)snaps.set(id,await tx.get(playerRef(id)));
   const bonus={...(d.bonusPoints||{})};
+  // Calcul des points par l'hôte : les clients joueurs ne peuvent jamais écrire leur score.
+  ids.forEach(id=>{
+   const snap=snaps.get(id);
+   if(!snap?.exists()||snap.data().answeredIndex!==i)return;
+   const player=snap.data();
+   const isCorrect=player.choice===d.quizQuestions[i].c;
+   const hasShield=Object.values(d.jokers||{}).some(j=>j.shield?.question===i&&j.shield.target===id);
+   const stolenPoints=!hasShield&&steals.some(([,j])=>j.steal.target===id);
+   const chaosRound=!!d.chaosMode&&i%3===2;
+   const delta=isCorrect&&!stolenPoints
+    ?(finalQuestion?20:chaosRound?30:10)*(d.currentEvent?.type==='double'?2:1)
+    :(!isCorrect?(chaosRound?-5:0)+(d.currentEvent?.type==='penalty'?-5:0):0);
+   if(delta!==0)tx.update(playerRef(id),{score:(player.score||0)+delta});
+  });
   steals.forEach(([id,j])=>{
    const v=snaps.get(j.steal.target);
    const success=v?.exists()&&v.data().answeredIndex===i&&v.data().choice===d.quizQuestions[i].c;
