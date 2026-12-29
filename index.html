@@ -59,6 +59,7 @@ async function leaveGame(){
 function listen(){unsubRoom=onSnapshot(ref(),snap=>{if(!snap.exists()){status('Partie introuvable.');clean();return}roomData=snap.data();draw()},error);unsubPlayers=onSnapshot(collection(db,'quizRooms',room,'players'),snap=>{people=snap.docs.map(d=>({id:d.id,...d.data()}));draw()},error)}
 function renderExtras(){
  const isHost=host(),wheel=roomData.wheelResult,duel=roomData.duel,jackpot=roomData.jackpot;
+ $('extrasPanel').classList.toggle('hidden',!isHost);
  $('wheelSpin').classList.toggle('hidden',!isHost);
  $('wheelInfo').textContent=wheel?.outcome||'Francesco peut lancer la roue à tout moment.';
  $('duelStart').classList.toggle('hidden',!isHost||duel?.status==='live');
