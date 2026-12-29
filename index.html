@@ -197,7 +197,7 @@ async function advance(forceEnd=false){
  try{await runTransaction(db,async tx=>{
   const r=await tx.get(ref());if(!r.exists()||r.data().status!=='jeu')return;
   const d=r.data(),i=d.questionIndex,finalQuestion=i>=d.quizQuestions.length-3;
-  const steals=Object.entries(d.jokers||{}).filter(([id,j])=>j.steal?.question===i);
+  const steals=Object.entries(d.jokers||{}).filter(([id,j])=>j.steal?.question===i&&!Object.values(d.jokers||{}).some(v=>v.shield?.question===i&&v.shield.target===j.steal.target));
   // All player reads happen before any write, as Firestore transactions require.
   const ids=[...new Set([...people.map(p=>p.id),...steals.map(([id,j])=>id),...steals.map(([id,j])=>j.steal.target)])];
   const snaps=new Map();for(const id of ids)snaps.set(id,await tx.get(playerRef(id)));
