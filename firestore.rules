@@ -1,0 +1,173 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function roomPath(roomId) {
+      return /databases/$(database)/documents/quizRooms/$(roomId);
+    }
+
+    function playerPath(roomId, playerId) {
+      return /databases/$(database)/documents/quizRooms/$(roomId)/players/$(playerId);
+    }
+
+    function isHost(roomId) {
+      return signedIn() && get(roomPath(roomId)).data.host == request.auth.uid;
+    }
+
+    match /quizRooms/{roomId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.host == request.auth.uid
+        && request.resource.data.status == 'attente'
+        && request.resource.data.joinedCount == 0;
+
+      allow update: if signedIn() && (
+        // L'hôte gère la salle et le déroulement du quiz.
+        (
+          resource.data.host == request.auth.uid
+          && request.resource.data.host == resource.data.host
+        )
+
+        ||
+
+        // Inscription atomique : création du joueur + compteur +1.
+        (
+          resource.data.status == 'attente'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinedCount'])
+          && request.resource.data.joinedCount == resource.data.get('joinedCount', 0) + 1
+          && request.resource.data.joinedCount <= 20
+          && !exists(playerPath(roomId, request.auth.uid))
+          && existsAfter(playerPath(roomId, request.auth.uid))
+        )
+
+        ||
+
+        // Départ atomique : suppression du joueur + compteur -1.
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinedCount'])
+          && request.resource.data.joinedCount == resource.data.get('joinedCount', 0) - 1
+          && request.resource.data.joinedCount >= 0
+          && exists(playerPath(roomId, request.auth.uid))
+          && !existsAfter(playerPath(roomId, request.auth.uid))
+        )
+
+        ||
+
+        // Réponse d'un participant au duel : uniquement sa propre réponse.
+        (
+          resource.data.duel.status == 'live'
+          && resource.data.duel.players.hasAny([request.auth.uid])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['duel'])
+          && request.resource.data.duel.diff(resource.data.duel).affectedKeys().hasOnly(['answers'])
+          && !resource.data.duel.answers.keys().hasAny([request.auth.uid])
+          && request.resource.data.duel.answers.diff(resource.data.duel.answers).affectedKeys().hasOnly([request.auth.uid])
+          && request.resource.data.duel.answers[request.auth.uid].choice in [0, 1, 2, 3]
+        )
+
+        ||
+
+        // Réponse d'un participant au jackpot : uniquement sa propre réponse.
+        (
+          resource.data.jackpot.status == 'live'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['jackpot'])
+          && request.resource.data.jackpot.diff(resource.data.jackpot).affectedKeys().hasOnly(['answers'])
+          && !resource.data.jackpot.answers.keys().hasAny([request.auth.uid])
+          && request.resource.data.jackpot.answers.diff(resource.data.jackpot.answers).affectedKeys().hasOnly([request.auth.uid])
+          && request.resource.data.jackpot.answers[request.auth.uid].choice in [0, 1, 2, 3]
+        )
+
+        ||
+
+        // Le joueur désigné peut envoyer sa réponse à la manche spéciale.
+        (
+          resource.data.specialRound.status == 'live'
+          && resource.data.specialRound.target == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['specialRound'])
+          && request.resource.data.specialRound.diff(resource.data.specialRound).affectedKeys().hasOnly(['response', 'status'])
+          && request.resource.data.specialRound.status == 'submitted'
+          && request.resource.data.specialRound.response is string
+          && request.resource.data.specialRound.response.size() <= 300
+        )
+      );
+
+      allow delete: if false;
+
+      match /players/{playerId} {
+        allow read: if signedIn();
+
+        // Création du joueur dans la même transaction que joinedCount +1.
+        allow create: if signedIn()
+          && request.auth.uid == playerId
+          && room(roomId).status == 'attente'
+          && request.resource.data.score == 0
+          && request.resource.data.answeredIndex == -1
+          && getAfter(roomPath(roomId)).data.joinedCount
+             == get(roomPath(roomId)).data.joinedCount + 1;
+
+        // Le joueur ne peut envoyer qu'une demande de joker ou sa réponse.
+        allow update: if signedIn()
+          && request.auth.uid == playerId
+          && (
+            (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['jokerRequest'])
+              && room(roomId).status == 'jeu'
+              && request.resource.data.jokerRequest.state == 'pending'
+              && request.resource.data.jokerRequest.kind in ['block', 'steal', 'shield']
+              && request.resource.data.jokerRequest.question == room(roomId).questionIndex
+              && (
+                (
+                  request.resource.data.jokerRequest.kind == 'shield'
+                  && request.resource.data.jokerRequest.target == playerId
+                )
+                ||
+                (
+                  request.resource.data.jokerRequest.kind in ['block', 'steal']
+                  && request.resource.data.jokerRequest.target != playerId
+                )
+              )
+              && resource.data.get('jokerRequest', {}).get('state', 'none') != 'pending'
+            )
+
+            ||
+
+            (
+              request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['answeredIndex', 'choice', 'answeredAt'])
+              && room(roomId).status == 'jeu'
+              && room(roomId).paused == false
+              && request.resource.data.answeredIndex == room(roomId).questionIndex
+              && resource.data.answeredIndex < room(roomId).questionIndex
+              && request.resource.data.choice in [0, 1, 2, 3]
+              && request.resource.data.answeredAt is timestamp
+            )
+          );
+
+        // L'hôte peut valider un joker ou attribuer les points calculés à la clôture.
+        allow update: if isHost(roomId) && (
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['jokerRequest'])
+            && request.resource.data.jokerRequest.state in ['approved', 'rejected']
+          )
+          ||
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['score'])
+            && room(roomId).status == 'jeu'
+            && request.resource.data.score is number
+          )
+        );
+
+        // Suppression uniquement par le joueur, avec décrément atomique du compteur.
+        allow delete: if signedIn()
+          && request.auth.uid == playerId
+          && getAfter(roomPath(roomId)).data.joinedCount
+             == get(roomPath(roomId)).data.joinedCount - 1;
+      }
+    }
+  }
+}
