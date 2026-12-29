@@ -76,6 +76,7 @@ service cloud.firestore {
         // Réponse d'un participant au jackpot : uniquement sa propre réponse.
         (
           resource.data.jackpot is map
+          && exists(playerPath(roomId, request.auth.uid))
           && resource.data.jackpot.status == 'live'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['jackpot'])
           && request.resource.data.jackpot.diff(resource.data.jackpot).affectedKeys().hasOnly(['answers'])
