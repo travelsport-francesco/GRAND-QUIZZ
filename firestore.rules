@@ -61,7 +61,8 @@ service cloud.firestore {
 
         // Réponse d'un participant au duel : uniquement sa propre réponse.
         (
-          resource.data.duel.status == 'live'
+          resource.data.duel is map
+          && resource.data.duel.status == 'live'
           && resource.data.duel.players.hasAny([request.auth.uid])
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['duel'])
           && request.resource.data.duel.diff(resource.data.duel).affectedKeys().hasOnly(['answers'])
@@ -74,7 +75,8 @@ service cloud.firestore {
 
         // Réponse d'un participant au jackpot : uniquement sa propre réponse.
         (
-          resource.data.jackpot.status == 'live'
+          resource.data.jackpot is map
+          && resource.data.jackpot.status == 'live'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['jackpot'])
           && request.resource.data.jackpot.diff(resource.data.jackpot).affectedKeys().hasOnly(['answers'])
           && !resource.data.jackpot.answers.keys().hasAny([request.auth.uid])
@@ -86,7 +88,8 @@ service cloud.firestore {
 
         // Le joueur désigné peut envoyer sa réponse à la manche spéciale.
         (
-          resource.data.specialRound.status == 'live'
+          resource.data.specialRound is map
+          && resource.data.specialRound.status == 'live'
           && resource.data.specialRound.target == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['specialRound'])
           && request.resource.data.specialRound.diff(resource.data.specialRound).affectedKeys().hasOnly(['response', 'status'])
